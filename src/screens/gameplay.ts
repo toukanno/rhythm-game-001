@@ -8,6 +8,7 @@ export function renderGameplayScreen(container: HTMLElement): {
   onResume: (cb: () => void) => void;
   onQuitToSelect: (cb: () => void) => void;
   onQuitToTitle: (cb: () => void) => void;
+  destroy: () => void;
 } {
   container.innerHTML = `
     <div class="screen gameplay-screen">
@@ -53,5 +54,8 @@ export function renderGameplayScreen(container: HTMLElement): {
     onResume: (cb) => { resumeCb = cb; },
     onQuitToSelect: (cb) => { quitSelectCb = cb; },
     onQuitToTitle: (cb) => { quitTitleCb = cb; },
+    // Detach the window resize listener; call when leaving this screen so
+    // handlers do not accumulate across plays.
+    destroy: () => { window.removeEventListener('resize', resize); },
   };
 }

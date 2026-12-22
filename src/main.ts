@@ -18,6 +18,7 @@ class App {
   private game: Game | null = null;
   private currentSong: SongEntry | null = null;
   private loadedSongs: SongEntry[] = [];
+  private startingGame = false;
 
   constructor() {
     this.container = document.querySelector<HTMLDivElement>('#app')!;
@@ -90,7 +91,10 @@ class App {
   }
 
   private showSongSelect(): void {
-    const songs = this.buildSongList();
+    this.showSongSelectWith(this.buildSongList());
+  }
+
+  private showSongSelectWith(songs: SongEntry[]): void {
     renderSongSelectScreen(
       this.container,
       songs,
@@ -101,45 +105,56 @@ class App {
   }
 
   private async startGame(entry: SongEntry): Promise<void> {
-    this.currentSong = entry;
-    const gp = renderGameplayScreen(this.container);
+    // Guard against re-entry while a previous start is still loading
+    // (e.g. Enter + click, or a stale listener firing twice).
+    if (this.startingGame) return;
+    this.startingGame = true;
+    try {
+      this.currentSong = entry;
+      const gp = renderGameplayScreen(this.container);
 
-    this.game = new Game(gp.canvas);
-    await this.game.loadBeatmap(entry.beatmap, entry.audioBuffer);
+      this.game = new Game(gp.canvas);
+      await this.game.loadBeatmap(entry.beatmap, entry.audioBuffer);
 
-    const cleanup = () => { window.removeEventListener('keydown', escHandler); };
+      const doPause = () => {
+        if (!this.game || this.game.isPaused) return;
+        this.game.pause();
+        gp.showPause();
+      };
 
-    const doPause = () => {
-      if (!this.game || this.game.isPaused) return;
-      this.game.pause();
-      gp.showPause();
-    };
+      const doResume = () => {
+        gp.hidePause();
+        this.game?.resume();
+      };
 
-    const doResume = () => {
-      gp.hidePause();
-      this.game?.resume();
-    };
+      // ESC to toggle pause
+      const escHandler = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          if (this.game?.isPaused) doResume();
+          else doPause();
+        }
+      };
+      window.addEventListener('keydown', escHandler);
 
-    // Pause button
-    this.container.querySelector('#btn-pause')?.addEventListener('click', doPause);
+      const cleanup = () => {
+        window.removeEventListener('keydown', escHandler);
+        gp.destroy();
+      };
 
-    // Pause overlay buttons
-    gp.onResume(doResume);
-    gp.onQuitToSelect(() => { cleanup(); this.game?.stop(); this.showSongSelect(); });
-    gp.onQuitToTitle(() => { cleanup(); this.game?.stop(); this.showTitle(); });
+      // Pause button
+      this.container.querySelector('#btn-pause')?.addEventListener('click', doPause);
 
-    // ESC to toggle pause
-    const escHandler = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (this.game?.isPaused) doResume();
-        else doPause();
-      }
-    };
-    window.addEventListener('keydown', escHandler);
+      // Pause overlay buttons
+      gp.onResume(doResume);
+      gp.onQuitToSelect(() => { cleanup(); this.game?.stop(); this.showSongSelect(); });
+      gp.onQuitToTitle(() => { cleanup(); this.game?.stop(); this.showTitle(); });
 
-    this.game.start(
-      (state: GameState) => { cleanup(); this.showResults(state); },
-    );
+      this.game.start(
+        (state: GameState) => { cleanup(); this.showResults(state); },
+      );
+    } finally {
+      this.startingGame = false;
+    }
   }
 
   private showResults(state: GameState): void {
@@ -155,7 +170,12 @@ class App {
 
   private async handleCustomLoad(songs: SongEntry[]): Promise<void> {
     const result = await loadCustomBeatmap();
-    if (!result) return;
+    if (!result) {
+      // The song-select screen detached its keyboard handler before handing
+      // over, so re-render it to restore a working screen on cancel.
+      this.showSongSelectWith(songs);
+      return;
+    }
 
     const ctx = new AudioContext();
     const arrayBuf = await result.audioFile.arrayBuffer();
@@ -167,13 +187,7 @@ class App {
     }
 
     songs.push({ beatmap: result.beatmap, audioBuffer });
-    renderSongSelectScreen(
-      this.container,
-      songs,
-      (entry) => this.startGame(entry),
-      () => this.handleCustomLoad(songs),
-      () => this.showTitle(),
-    );
+    this.showSongSelectWith(songs);
   }
 }
 
