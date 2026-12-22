@@ -11,7 +11,21 @@ export function renderSettingsScreen(
   render(container, onBack);
 }
 
+// The settings screen re-renders itself (lane-count toggle, reset), and each
+// render registers a keydown handler. Track the live one so re-renders and
+// leaving the screen always detach the previous handler instead of letting
+// stale handlers accumulate on window.
+let activeKeyHandler: ((e: KeyboardEvent) => void) | null = null;
+
+function detachKeyHandler(): void {
+  if (activeKeyHandler) {
+    window.removeEventListener('keydown', activeKeyHandler);
+    activeKeyHandler = null;
+  }
+}
+
 function render(container: HTMLElement, onBack: () => void): void {
+  detachKeyHandler();
   const laneCount = keyConfig.laneCount;
   const labels = keyConfig.labelsFor(laneCount);
   const offset = keyConfig.timingOffset;
@@ -154,6 +168,7 @@ function render(container: HTMLElement, onBack: () => void): void {
     inst.textContent = 'キーを変更しました';
     inst.classList.remove('settings-inst--listening');
   };
+  activeKeyHandler = keyHandler;
   window.addEventListener('keydown', keyHandler);
 
   // Default difficulty toggle
@@ -203,7 +218,7 @@ function render(container: HTMLElement, onBack: () => void): void {
 
   // Back
   container.querySelector('#btn-back')?.addEventListener('click', () => {
-    window.removeEventListener('keydown', keyHandler);
+    detachKeyHandler();
     onBack();
   });
 }
