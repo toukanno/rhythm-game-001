@@ -10,6 +10,13 @@ export class AudioManager {
   private startedAt = 0;
   private pausedAt = 0;
   private _playing = false;
+  private _paused = false;
+  /**
+   * Generation of the current playback. Incremented whenever a source is
+   * replaced or invalidated so that a stale source's `onended` (which can
+   * fire after a new playback has already started) can be ignored.
+   */
+  private playbackId = 0;
 
   constructor() {
     this.ctx = new AudioContext();
@@ -41,39 +48,60 @@ export class AudioManager {
     if (!this.buffer) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
 
-    this.stop();
-    this.source = this.ctx.createBufferSource();
-    this.source.buffer = this.buffer;
-    this.source.connect(this.gainNode);
+    // Invalidate any previous source before replacing it; its `onended`
+    // may still fire after the new playback starts.
+    this.stopSource();
+    const playbackId = ++this.playbackId;
+    const source = this.ctx.createBufferSource();
+    this.source = source;
+    source.buffer = this.buffer;
+    source.connect(this.gainNode);
 
     const offsetSec = Math.max(0, offsetMs / 1000);
-    this.source.start(0, offsetSec);
-    this.startedAt = this.ctx.currentTime - offsetSec;
-    this.pausedAt = 0;
-    this._playing = true;
-
-    this.source.onended = () => {
+    source.onended = () => {
+      // Ignore the end of a source that is no longer the current playback
+      // (e.g. it was stopped by pause()/stop()/a subsequent play()).
+      if (playbackId !== this.playbackId || this.source !== source) return;
+      this.source = null;
       this._playing = false;
+      this._paused = false;
+      // Keep currentTime at the end of the track instead of rewinding to 0.
+      this.pausedAt = this.buffer ? this.buffer.duration * 1000 : this.pausedAt;
     };
+    source.start(0, offsetSec);
+    this.startedAt = this.ctx.currentTime - offsetSec;
+    this.pausedAt = offsetSec * 1000;
+    this._paused = false;
+    this._playing = true;
   }
 
   pause(): void {
     if (!this._playing) return;
     this.pausedAt = this.currentTime;
-    this.source?.stop();
+    this._paused = true;
     this._playing = false;
+    this.stopSource();
   }
 
   resume(): void {
-    if (this._playing || this.pausedAt === 0) return;
+    // `_paused` is tracked separately from `pausedAt` so that pausing
+    // immediately after starting (pausedAt === 0) can still be resumed.
+    if (this._playing || !this._paused) return;
     this.play(this.pausedAt);
   }
 
   stop(): void {
+    this.stopSource();
+    this._playing = false;
+    this._paused = false;
+    this.pausedAt = 0;
+  }
+
+  /** Stop and detach the current source, invalidating its `onended`. */
+  private stopSource(): void {
+    this.playbackId++;
     try { this.source?.stop(); } catch { /* ignore */ }
     this.source = null;
-    this._playing = false;
-    this.pausedAt = 0;
   }
 
   setVolume(v: number): void {
