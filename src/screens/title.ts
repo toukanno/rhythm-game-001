@@ -108,13 +108,23 @@ export function renderTitleScreen(
     </div>
   `;
 
-  container.querySelector('#btn-start')!.addEventListener('click', onStart);
-  container.querySelector('#btn-settings')!.addEventListener('click', onSettings);
+  // Always detach the keyboard handler before leaving this screen, whichever
+  // control triggers the transition; otherwise Enter/Space would keep firing
+  // onStart() on later screens. The flag also guards against double entry.
+  let left = false;
+  const leave = (next: () => void) => {
+    if (left) return;
+    left = true;
+    window.removeEventListener('keydown', handler);
+    next();
+  };
+
+  container.querySelector('#btn-start')!.addEventListener('click', () => leave(onStart));
+  container.querySelector('#btn-settings')!.addEventListener('click', () => leave(onSettings));
 
   const handler = (e: KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
-      window.removeEventListener('keydown', handler);
-      onStart();
+      leave(onStart);
     }
   };
   window.addEventListener('keydown', handler);

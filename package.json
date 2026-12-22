@@ -8,6 +8,7 @@
     "build": "tsc && vite build",
     "build:cap": "tsc && vite build --mode capacitor",
     "preview": "vite preview",
+    "test": "node --test \"test/*.test.mjs\"",
     "cap:sync": "npm run build:cap && npx cap sync",
     "cap:open:ios": "npx cap open ios"
   },

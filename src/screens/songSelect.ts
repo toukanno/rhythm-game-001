@@ -204,27 +204,24 @@ export function renderSongSelectScreen(
     if (activeItem) activeItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
-  // Click song list item
-  listEl.addEventListener('click', (e) => {
-    const item = (e.target as HTMLElement).closest('.ss2-item') as HTMLElement;
-    if (!item) return;
-    selectedIndex = parseInt(item.dataset.idx || '0');
-    updateDetail();
-  });
+  // Always detach the keyboard handler before leaving this screen, whichever
+  // control triggers the transition; otherwise Enter/arrows would keep
+  // acting on this (hidden) screen during gameplay. The flag also guards
+  // against double entry (e.g. Enter + click).
+  let left = false;
+  const leave = (next: () => void) => {
+    if (left) return;
+    left = true;
+    window.removeEventListener('keydown', keyHandler);
+    next();
+  };
 
-  // Play button
-  container.querySelector('#ss2-play')!.addEventListener('click', () => {
-    if (groups.length === 0) return;
+  const selectCurrent = () => {
     const group = groups[selectedIndex];
+    if (!group) return;
     const entry = group.entries[selectedDiff] || Object.values(group.entries)[0];
-    if (entry) onSelect(entry);
-  });
-
-  // Custom load
-  container.querySelector('#ss2-custom')?.addEventListener('click', onCustomLoad);
-
-  // Back
-  container.querySelector('#ss2-back')?.addEventListener('click', () => onBack?.());
+    if (entry) leave(() => onSelect(entry));
+  };
 
   // Keyboard navigation
   const keyHandler = (e: KeyboardEvent) => {
@@ -248,19 +245,30 @@ export function renderSongSelectScreen(
       if (ci < avail.length - 1) { selectedDiff = avail[ci + 1].key; updateDetail(); }
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const group = groups[selectedIndex];
-      if (group) {
-        const entry = group.entries[selectedDiff] || Object.values(group.entries)[0];
-        if (entry) onSelect(entry);
-      }
+      selectCurrent();
     } else if (e.key === 'Escape') {
-      cleanup();
-      onBack?.();
+      leave(() => onBack?.());
     }
   };
-
-  const cleanup = () => window.removeEventListener('keydown', keyHandler);
   window.addEventListener('keydown', keyHandler);
+
+  // Click song list item
+  listEl.addEventListener('click', (e) => {
+    const item = (e.target as HTMLElement).closest('.ss2-item') as HTMLElement;
+    if (!item) return;
+    selectedIndex = parseInt(item.dataset.idx || '0');
+    updateDetail();
+  });
+
+  // Play button
+  container.querySelector('#ss2-play')!.addEventListener('click', selectCurrent);
+
+  // Custom load (the caller re-renders this screen afterwards, including on
+  // cancel, so detaching here does not leave a dead screen behind)
+  container.querySelector('#ss2-custom')?.addEventListener('click', () => leave(onCustomLoad));
+
+  // Back
+  container.querySelector('#ss2-back')?.addEventListener('click', () => leave(() => onBack?.()));
 
   // Initial render
   updateDetail();
