@@ -1,4 +1,85 @@
-import type { Beatmap, BeatmapNote } from '../engine/types';
+import type { Beatmap, BeatmapNote, NoteType } from '../engine/types';
+import { LANE_COUNT } from '../engine/types';
+
+// Limits for user-supplied beatmap JSON. Bundled beatmaps are ~100KB /
+// ~1,500 notes at most, so these leave generous headroom while keeping a
+// malformed or hostile file from exhausting memory or crashing the game.
+const MAX_BEATMAP_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_NOTES = 20000;
+const MAX_NOTE_TIME_MS = 2 * 60 * 60 * 1000; // 2 hours
+const MAX_HOLD_DURATION_MS = 60 * 1000;
+const MAX_TEXT_LENGTH = 200;
+const NOTE_TYPES: readonly NoteType[] = ['tap', 'hold', 'flick'];
+const DIFFICULTIES = ['EASY', 'NORMAL', 'HARD'] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function sanitizeText(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim().slice(0, MAX_TEXT_LENGTH);
+  return trimmed || fallback;
+}
+
+function sanitizeNote(value: unknown): BeatmapNote | null {
+  if (!isRecord(value)) return null;
+
+  const { lane, time, type, duration } = value;
+  if (!isFiniteNumber(lane) || !Number.isInteger(lane) || lane < 0 || lane >= LANE_COUNT) return null;
+  if (!isFiniteNumber(time) || time < 0 || time > MAX_NOTE_TIME_MS) return null;
+  if (typeof type !== 'string' || !NOTE_TYPES.includes(type as NoteType)) return null;
+
+  const note: BeatmapNote = { lane, time, type: type as NoteType };
+  if (duration !== undefined) {
+    if (!isFiniteNumber(duration) || duration <= 0 || duration > MAX_HOLD_DURATION_MS) return null;
+    note.duration = duration;
+  }
+  return note;
+}
+
+/**
+ * Validate untrusted beatmap JSON and return a normalized Beatmap.
+ * Invalid notes are dropped; throws if the file is not a usable beatmap.
+ */
+export function validateBeatmap(value: unknown): Beatmap {
+  if (!isRecord(value)) throw new Error('譜面データの形式が正しくありません');
+  if (!Array.isArray(value.notes)) throw new Error('譜面データに notes 配列がありません');
+  if (value.notes.length > MAX_NOTES) {
+    throw new Error(`ノーツ数が上限（${MAX_NOTES}）を超えています`);
+  }
+
+  const notes = value.notes
+    .map(sanitizeNote)
+    .filter((note): note is BeatmapNote => note !== null)
+    .sort((a, b) => a.time - b.time);
+  if (notes.length === 0) throw new Error('有効なノーツがありません');
+
+  const difficulty = typeof value.difficulty === 'string'
+    && (DIFFICULTIES as readonly string[]).includes(value.difficulty)
+    ? value.difficulty
+    : 'NORMAL';
+  const bpm = isFiniteNumber(value.bpm)
+    ? Math.max(30, Math.min(400, value.bpm))
+    : 120;
+  const offset = isFiniteNumber(value.offset)
+    ? Math.max(-10000, Math.min(10000, value.offset))
+    : 0;
+
+  return {
+    title: sanitizeText(value.title, 'カスタム楽曲'),
+    artist: sanitizeText(value.artist, 'Unknown'),
+    difficulty,
+    bpm,
+    audioFile: typeof value.audioFile === 'string' ? value.audioFile : '',
+    offset,
+    notes,
+  };
+}
 
 /**
  * Custom beatmap loader.
@@ -107,10 +188,19 @@ export async function loadCustomBeatmap(): Promise<{ beatmap: Beatmap; audioFile
       const file = beatmapInput.files?.[0];
       if (!file) return;
       try {
+        if (file.size > MAX_BEATMAP_FILE_BYTES) {
+          throw new Error('譜面ファイルが大きすぎます（上限5MB）');
+        }
         const text = await file.text();
-        beatmapData = JSON.parse(text) as Beatmap;
+        beatmapData = validateBeatmap(JSON.parse(text) as unknown);
         if (currentMode === 'json') loadBtn.disabled = !(beatmapData && audioFile);
-      } catch { alert('JSONファイルの形式が正しくありません'); }
+      } catch (e) {
+        beatmapData = null;
+        if (currentMode === 'json') loadBtn.disabled = true;
+        alert(e instanceof SyntaxError
+          ? 'JSONファイルの形式が正しくありません'
+          : e instanceof Error ? e.message : 'JSONファイルの形式が正しくありません');
+      }
     });
 
     audioInput?.addEventListener('change', () => {

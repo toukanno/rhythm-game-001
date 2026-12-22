@@ -53,7 +53,7 @@ export function renderResultsScreen(
   container.innerHTML = `
     <div class="screen results-screen">
       <h2 class="screen-title">\u30EA\u30B6\u30EB\u30C8</h2>
-      <p class="result-song">${songTitle}</p>
+      <p class="result-song"></p>
 
       <div class="result-rank rank-${rank.toLowerCase()}">${rank}</div>
       <div class="result-stars">${starDisplay}</div>
@@ -85,6 +85,8 @@ export function renderResultsScreen(
     </div>
   `;
 
+  // Song title may come from a user-supplied beatmap file.
+  container.querySelector('.result-song')!.textContent = songTitle;
   container.querySelector('#btn-retry')?.addEventListener('click', onRetry);
   container.querySelector('#btn-back')?.addEventListener('click', onBack);
 }
