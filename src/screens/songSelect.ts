@@ -117,14 +117,21 @@ export function renderSongSelectScreen(
     item.className = 'ss2-item' + (idx === selectedIndex ? ' ss2-item--active' : '');
     item.dataset.idx = String(idx);
     item.innerHTML = `
-      <div class="ss2-item-art" style="background:${art}"></div>
+      <div class="ss2-item-art"></div>
       <div class="ss2-item-info">
-        <span class="ss2-item-title">${group.title}</span>
-        <span class="ss2-item-artist">${group.artist}</span>
+        <span class="ss2-item-title"></span>
+        <span class="ss2-item-artist"></span>
       </div>
-      <span class="ss2-item-bpm">${group.bpm}</span>
-      <span class="ss2-item-lv">${maxLv}</span>
+      <span class="ss2-item-bpm"></span>
+      <span class="ss2-item-lv"></span>
     `;
+    // Title/artist may come from a user-supplied beatmap file, so assign
+    // them via textContent instead of interpolating into innerHTML.
+    (item.querySelector('.ss2-item-art') as HTMLElement).style.background = art;
+    item.querySelector('.ss2-item-title')!.textContent = group.title;
+    item.querySelector('.ss2-item-artist')!.textContent = group.artist;
+    item.querySelector('.ss2-item-bpm')!.textContent = String(group.bpm);
+    item.querySelector('.ss2-item-lv')!.textContent = String(maxLv);
     listEl.appendChild(item);
   });
 
@@ -136,16 +143,25 @@ export function renderSongSelectScreen(
     // Jacket
     const jacketEl = container.querySelector('#ss2-jacket') as HTMLElement;
     jacketEl.style.background = art;
-    jacketEl.innerHTML = `<div class="ss2-jacket-title">${group.title}</div><div class="ss2-jacket-artist">${group.artist}</div>`;
+    jacketEl.innerHTML = '';
+    const jacketTitle = document.createElement('div');
+    jacketTitle.className = 'ss2-jacket-title';
+    jacketTitle.textContent = group.title;
+    const jacketArtist = document.createElement('div');
+    jacketArtist.className = 'ss2-jacket-artist';
+    jacketArtist.textContent = group.artist;
+    jacketEl.append(jacketTitle, jacketArtist);
 
     // Meta info
     const metaEl = container.querySelector('#ss2-meta') as HTMLElement;
     metaEl.innerHTML = `
       <div class="ss2-meta-row"><span class="ss2-meta-label">HI-SCORE</span><span class="ss2-meta-val">\u2014</span></div>
       <div class="ss2-meta-row"><span class="ss2-meta-label">COMBO</span><span class="ss2-meta-val">0</span></div>
-      <div class="ss2-meta-row"><span class="ss2-meta-label">BPM</span><span class="ss2-meta-val">${group.bpm}</span></div>
-      <div class="ss2-meta-row"><span class="ss2-meta-label">Composer</span><span class="ss2-meta-val">${group.artist}</span></div>
+      <div class="ss2-meta-row"><span class="ss2-meta-label">BPM</span><span class="ss2-meta-val" data-field="bpm"></span></div>
+      <div class="ss2-meta-row"><span class="ss2-meta-label">Composer</span><span class="ss2-meta-val" data-field="artist"></span></div>
     `;
+    metaEl.querySelector('[data-field="bpm"]')!.textContent = String(group.bpm);
+    metaEl.querySelector('[data-field="artist"]')!.textContent = group.artist;
 
     // If selected diff doesn't exist, select first available
     const availableDiffs = DIFF_META.filter(d => group.entries[d.key]);
