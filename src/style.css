@@ -413,6 +413,18 @@ html, body {
   gap: 4px;
 }
 
+/* Loading / error / empty placeholder inside the song list */
+.ss2-list-status {
+  padding: 24px 12px;
+  text-align: center;
+  color: rgba(255,182,193,0.7);
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
 .ss2-list::-webkit-scrollbar { width: 4px; }
 .ss2-list::-webkit-scrollbar-track { background: transparent; }
 .ss2-list::-webkit-scrollbar-thumb {
@@ -752,6 +764,12 @@ html, body {
   transform: scale(0.95);
 }
 
+.ss2-play-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  transform: none;
+}
+
 /* Responsive: stack on narrow screens */
 @media (max-width: 700px) {
   .ss2 {
@@ -860,6 +878,14 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* Load-failure detail shown in the gameplay error overlay */
+.load-error-message {
+  color: rgba(255,182,193,0.75);
+  font-size: 13px;
+  margin: -12px 0 20px;
+  word-break: break-all;
 }
 
 .pause-btn {

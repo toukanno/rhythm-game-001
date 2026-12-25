@@ -1,3 +1,7 @@
+// Explicit .ts extension: this module is imported directly by the
+// node:test regression tests, which require it (tsconfig allows it).
+import { ensureOk } from '../http.ts';
+
 /**
  * Audio manager — handles loading & playback via Web Audio API.
  * Also generates a simple demo song procedurally.
@@ -35,7 +39,11 @@ export class AudioManager {
   }
 
   async loadFromUrl(url: string): Promise<void> {
-    const resp = await fetch(url);
+    // fetch does not reject on HTTP errors: without this check a 404 page
+    // would be handed to decodeAudioData and fail with an opaque error.
+    // The previous buffer is kept untouched until decoding succeeds, so a
+    // failed load never leaves a half-loaded state behind.
+    const resp = ensureOk(await fetch(url), url);
     const arrayBuf = await resp.arrayBuffer();
     this.buffer = await this.ctx.decodeAudioData(arrayBuf);
   }

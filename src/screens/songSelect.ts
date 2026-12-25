@@ -6,6 +6,13 @@ export interface SongEntry {
   audioBuffer?: AudioBuffer;
 }
 
+/** Loading state of the bundled song list, shown when no songs are listed yet. */
+export interface SongListStatus {
+  state: 'loading' | 'ready' | 'error';
+  message?: string;
+  onRetry?: () => void;
+}
+
 /** A song grouped by audio file, with entries per difficulty. */
 interface SongGroup {
   title: string;
@@ -72,6 +79,7 @@ export function renderSongSelectScreen(
   onSelect: (entry: SongEntry) => void,
   onCustomLoad: () => void,
   onBack?: () => void,
+  status?: SongListStatus,
 ): void {
   const groups = groupSongs(songs);
   let selectedIndex = 0;
@@ -134,6 +142,32 @@ export function renderSongSelectScreen(
     item.querySelector('.ss2-item-lv')!.textContent = String(maxLv);
     listEl.appendChild(item);
   });
+
+  // Empty list: say whether songs are still loading, failed to load, or
+  // simply do not exist, instead of showing a blank screen (issue #12).
+  // The caller re-renders this screen when loading finishes.
+  if (groups.length === 0) {
+    const placeholder = document.createElement('div');
+    placeholder.className = 'ss2-list-status';
+    if (status?.state === 'loading') {
+      placeholder.textContent = '曲リストを読み込み中…';
+    } else if (status?.state === 'error') {
+      const msg = document.createElement('p');
+      msg.textContent = status.message || '曲リストの読み込みに失敗しました';
+      placeholder.appendChild(msg);
+      if (status.onRetry) {
+        const retryBtn = document.createElement('button');
+        retryBtn.className = 'ss2-footer-btn';
+        retryBtn.id = 'ss2-retry';
+        retryBtn.textContent = '再試行';
+        placeholder.appendChild(retryBtn);
+      }
+    } else {
+      placeholder.textContent = '曲がありません';
+    }
+    listEl.appendChild(placeholder);
+    (container.querySelector('#ss2-play') as HTMLButtonElement).disabled = true;
+  }
 
   function updateDetail(): void {
     if (groups.length === 0) return;
@@ -269,6 +303,9 @@ export function renderSongSelectScreen(
 
   // Back
   container.querySelector('#ss2-back')?.addEventListener('click', () => leave(() => onBack?.()));
+
+  // Retry loading the song list (the caller re-renders this screen)
+  container.querySelector('#ss2-retry')?.addEventListener('click', () => leave(() => status?.onRetry?.()));
 
   // Initial render
   updateDetail();
