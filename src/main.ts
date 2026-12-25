@@ -5,7 +5,7 @@ import { renderSongSelectScreen, type SongEntry } from './screens/songSelect';
 import { renderGameplayScreen } from './screens/gameplay';
 import { renderResultsScreen } from './screens/results';
 import { renderSettingsScreen } from './screens/settings';
-import { loadCustomBeatmap } from './beatmaps/customLoader';
+import { loadCustomBeatmap, validateBeatmap } from './beatmaps/customLoader';
 import type { Beatmap, GameState } from './engine/types';
 import './style.css';
 
@@ -13,82 +13,36 @@ function baseUrl(path: string): string {
   return import.meta.env.BASE_URL + path;
 }
 
+declare const __CATALOGUE__: SongEntry[];
+
 class App {
   private container: HTMLElement;
   private game: Game | null = null;
   private currentSong: SongEntry | null = null;
-  private loadedSongs: SongEntry[] = [];
+  private loadedSongs: SongEntry[] = __CATALOGUE__.map(entry => ({
+    ...entry, beatmap: { ...entry.beatmap, audioFile: baseUrl(entry.beatmap.audioFile) },
+  }));
   private startingGame = false;
-  private catalogueReady: Promise<void> = Promise.resolve();
 
   constructor() {
     this.container = document.querySelector<HTMLDivElement>('#app')!;
     this.init();
   }
 
-  private async init(): Promise<void> {
+  private init(): void {
     // Apply saved orientation mode
     const orient = localStorage.getItem('rhythmOrientation') || 'auto';
     document.body.classList.remove('force-landscape', 'force-portrait');
     if (orient === 'landscape') document.body.classList.add('force-landscape');
     else if (orient === 'portrait') document.body.classList.add('force-portrait');
 
-    this.catalogueReady = this.loadSongList();
     this.showTitle();
-  }
-
-  private async loadSongList(): Promise<void> {
-    try {
-      const resp = await fetch(baseUrl('beatmaps/songlist.json'));
-      const list: Array<{ easy?: string; normal?: string; hard?: string }> = await resp.json();
-
-      const paths: string[] = [];
-      for (const entry of list) {
-        for (const [, path] of Object.entries(entry)) {
-          if (path) paths.push(path);
-        }
-      }
-
-      const results = await Promise.allSettled(
-        paths.map(async (path) => {
-          const bmResp = await fetch(baseUrl(path));
-          const bm: Beatmap = await bmResp.json();
-          bm.audioFile = baseUrl(bm.audioFile);
-          return bm;
-        })
-      );
-
-      for (const result of results) {
-        if (result.status === 'fulfilled') {
-          this.loadedSongs.push({ beatmap: result.value });
-        }
-      }
-    } catch (e) {
-      console.warn('songlist.jsonの読み込みに失敗しました', e);
-    }
-  }
-
-  private buildSongList(): SongEntry[] {
-    const lc = keyConfig.laneCount;
-    return this.loadedSongs.map(entry => {
-      const cloned = { ...entry, beatmap: { ...entry.beatmap, notes: entry.beatmap.notes.map(n => ({ ...n })) } };
-      for (const note of cloned.beatmap.notes) {
-        if (note.lane >= lc) note.lane = lc - 1;
-      }
-      return cloned;
-    });
   }
 
   private showTitle(): void {
     renderTitleScreen(
       this.container,
-      async () => {
-        const startButton = this.container.querySelector<HTMLButtonElement>('#btn-start');
-        if (!startButton || startButton.disabled) return;
-        startButton.disabled = true;
-        await this.catalogueReady;
-        if (startButton.isConnected) this.showSongSelect();
-      },
+      () => this.showSongSelect(),
       () => this.showSettings(),
     );
   }
@@ -98,7 +52,7 @@ class App {
   }
 
   private showSongSelect(): void {
-    this.showSongSelectWith(this.buildSongList());
+    this.showSongSelectWith(this.loadedSongs);
   }
 
   private showSongSelectWith(songs: SongEntry[]): void {
@@ -123,7 +77,21 @@ class App {
 
       this.game = new Game(gp.canvas);
       try {
-        await this.game.loadBeatmap(entry.beatmap, entry.audioBuffer);
+        const ctx = this.game.getAudio().getContext();
+        if (ctx.state === 'suspended') await ctx.resume();
+        let chart = entry.customBeatmap;
+        if (entry.path) {
+          const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(20000) : undefined;
+          const response = await fetch(baseUrl(entry.path), { signal });
+          if (!response.ok) throw new Error(`Chart HTTP ${response.status}`);
+          chart = validateBeatmap(await response.json());
+        }
+        if (!chart) throw new Error('Chart missing');
+        const notes = chart.notes.map(note => ({
+          ...note,
+          lane: Math.min(note.lane, keyConfig.laneCount - 1),
+        }));
+        await this.game.loadBeatmap({ ...chart, notes, audioFile: entry.beatmap.audioFile }, entry.audioBuffer);
       } catch (error) {
         console.warn('楽曲を読み込めませんでした', error);
         gp.destroy();
@@ -204,15 +172,17 @@ class App {
     const arrayBuf = await result.audioFile.arrayBuffer();
     const audioBuffer = await ctx.decodeAudioData(arrayBuf);
 
-    const lc = keyConfig.laneCount;
-    for (const note of result.beatmap.notes) {
-      if (note.lane >= lc) note.lane = lc - 1;
-    }
-
-    const entry = { beatmap: result.beatmap, audioBuffer, previewFile: result.audioFile };
+    const { notes, ...beatmap } = result.beatmap;
+    const entry: SongEntry = {
+      beatmap,
+      count: notes.length,
+      end: notes.reduce((end, note) => Math.max(end, note.time + (note.duration ?? 0)), 0),
+      customBeatmap: result.beatmap,
+      audioBuffer,
+      previewFile: result.audioFile,
+    };
     this.currentSong = entry;
     this.loadedSongs.push(entry);
-    songs.push(entry);
     this.showSongSelectWith(songs);
   }
 }

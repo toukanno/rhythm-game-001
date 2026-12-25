@@ -4,7 +4,11 @@ import { getMusicVolume } from '../engine/musicVolume';
 import './songSelect.css';
 
 export interface SongEntry {
-  beatmap: Beatmap;
+  beatmap: Omit<Beatmap, 'notes'>;
+  count: number;
+  end: number;
+  path?: string;
+  customBeatmap?: Beatmap;
   audioBuffer?: AudioBuffer;
   previewFile?: File;
 }
@@ -47,9 +51,7 @@ function renderArtwork(element: HTMLElement, group: SongGroup): void {
 
 /** Estimate a difficulty level (1-20) from note count & BPM */
 function estimateLevel(entry: SongEntry): number {
-  const { notes } = entry.beatmap;
-  const duration = notes.reduce((end, note) => Math.max(end, note.time + (note.duration ?? 0)), 0);
-  const nps = notes.length / Math.max(duration / 1000, 10);
+  const nps = entry.count / Math.max(entry.end / 1000, 10);
   const level = Math.round(1 + (nps / 8) * 19);
   return Math.max(1, Math.min(20, level));
 }
@@ -210,7 +212,7 @@ export function renderSongSelectScreen(
       const entry = group.entries[dm.key];
       if (!entry) continue;
       const lv = estimateLevel(entry);
-      const noteCount = entry.beatmap.notes.length;
+      const noteCount = entry.count;
       const isActive = dm.key === selectedDiff;
       const btn = document.createElement('button');
       btn.className = 'ss2-diff-btn' + (isActive ? ' ss2-diff-btn--active' : '');
