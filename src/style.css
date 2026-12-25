@@ -14,7 +14,6 @@ html, body {
   color: #fff;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
-  touch-action: none;
 }
 
 #app {
@@ -1556,6 +1555,9 @@ html, body {
 .load-tab-active { background: linear-gradient(135deg, rgba(255,105,180,0.2), rgba(139,92,246,0.15)); color: #FF69B4; border-color: #FF69B4; }
 .diff-select { padding: 6px 14px !important; border-radius: 16px !important; font-size: 12px !important; }
 .diff-active { background: linear-gradient(135deg, #FF69B4, #8B5CF6) !important; color: #fff !important; border-color: transparent !important; }
+
+/* Keep gameplay gestures on the canvas while allowing native menu scrolling. */
+.gameplay-screen canvas { touch-action: none; }
 
 /* Rhythm Striker live UI */
 .ss2, .title-screen, .settings-screen, .pause-overlay {
