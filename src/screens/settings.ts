@@ -1,3 +1,4 @@
+import { bindMusicVolumeControl, defaultMusicVolume, renderMusicVolumeControl, setMusicVolume } from '../engine/musicVolume';
 import { keyConfig, type LaneCountOption, type DifficultyOption } from '../engine/keyConfig';
 import { LANE_COLORS } from '../engine/types';
 
@@ -45,6 +46,11 @@ function render(container: HTMLElement, onBack: () => void): void {
   container.innerHTML = `
     <div class="screen settings-screen">
       <h2 class="screen-title">設定</h2>
+
+      <div class="settings-section">
+        <h3 class="settings-section-title">サウンド</h3>
+        ${renderMusicVolumeControl()}
+      </div>
 
       <div class="settings-section">
         <h3 class="settings-section-title">レーン数</h3>
@@ -98,6 +104,8 @@ function render(container: HTMLElement, onBack: () => void): void {
       </div>
     </div>
   `;
+
+  bindMusicVolumeControl(container);
 
   // Lane count toggle
   container.querySelector('#btn-6lane')?.addEventListener('click', () => {
@@ -211,6 +219,7 @@ function render(container: HTMLElement, onBack: () => void): void {
   // Reset
   container.querySelector('#btn-reset')?.addEventListener('click', () => {
     keyConfig.resetKeys(laneCount);
+    setMusicVolume(defaultMusicVolume);
     keyConfig.setTimingOffset(0);
     keyConfig.setDefaultDifficulty('NORMAL');
     render(container, onBack);

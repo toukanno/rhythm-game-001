@@ -1,3 +1,5 @@
+import { bindMusicVolumeControl, renderMusicVolumeControl } from '../engine/musicVolume';
+
 /**
  * Gameplay screen with canvas, pause button, and pause modal overlay.
  */
@@ -6,6 +8,7 @@ export function renderGameplayScreen(container: HTMLElement): {
   showPause: () => void;
   hidePause: () => void;
   onResume: (cb: () => void) => void;
+  onVolumeChange: (cb: (volume: number) => void) => void;
   onQuitToSelect: (cb: () => void) => void;
   onQuitToTitle: (cb: () => void) => void;
   destroy: () => void;
@@ -13,11 +16,12 @@ export function renderGameplayScreen(container: HTMLElement): {
   container.innerHTML = `
     <div class="screen gameplay-screen">
       <canvas id="game-canvas"></canvas>
-      <button class="btn-pause-icon" id="btn-pause">❚❚</button>
+      <button class="btn-pause-icon" id="btn-pause" aria-label="一時停止">❚❚</button>
 
       <div class="pause-overlay" id="pause-overlay" style="display:none">
         <div class="pause-modal">
           <h2 class="pause-title">一時停止</h2>
+          ${renderMusicVolumeControl()}
           <div class="pause-actions">
             <button class="btn btn-primary pause-btn" id="btn-resume">つづける</button>
             <button class="btn btn-secondary pause-btn" id="btn-quit-select">曲選択に戻る</button>
@@ -51,6 +55,7 @@ export function renderGameplayScreen(container: HTMLElement): {
     canvas,
     showPause: () => { overlay.style.display = 'flex'; },
     hidePause: () => { overlay.style.display = 'none'; },
+    onVolumeChange: (cb) => bindMusicVolumeControl(overlay, cb),
     onResume: (cb) => { resumeCb = cb; },
     onQuitToSelect: (cb) => { quitSelectCb = cb; },
     onQuitToTitle: (cb) => { quitTitleCb = cb; },
