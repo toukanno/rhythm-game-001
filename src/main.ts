@@ -19,6 +19,7 @@ class App {
   private currentSong: SongEntry | null = null;
   private loadedSongs: SongEntry[] = [];
   private startingGame = false;
+  private catalogueReady: Promise<void> = Promise.resolve();
 
   constructor() {
     this.container = document.querySelector<HTMLDivElement>('#app')!;
@@ -32,8 +33,8 @@ class App {
     if (orient === 'landscape') document.body.classList.add('force-landscape');
     else if (orient === 'portrait') document.body.classList.add('force-portrait');
 
+    this.catalogueReady = this.loadSongList();
     this.showTitle();
-    this.loadSongList();
   }
 
   private async loadSongList(): Promise<void> {
@@ -81,7 +82,13 @@ class App {
   private showTitle(): void {
     renderTitleScreen(
       this.container,
-      () => this.showSongSelect(),
+      async () => {
+        const startButton = this.container.querySelector<HTMLButtonElement>('#btn-start');
+        if (!startButton || startButton.disabled) return;
+        startButton.disabled = true;
+        await this.catalogueReady;
+        if (startButton.isConnected) this.showSongSelect();
+      },
       () => this.showSettings(),
     );
   }
@@ -100,6 +107,7 @@ class App {
       songs,
       (entry) => this.startGame(entry),
       () => this.handleCustomLoad(songs),
+      this.currentSong,
       () => this.showTitle(),  // back button → title
     );
   }
@@ -201,7 +209,10 @@ class App {
       if (note.lane >= lc) note.lane = lc - 1;
     }
 
-    songs.push({ beatmap: result.beatmap, audioBuffer });
+    const entry = { beatmap: result.beatmap, audioBuffer, previewFile: result.audioFile };
+    this.currentSong = entry;
+    this.loadedSongs.push(entry);
+    songs.push(entry);
     this.showSongSelectWith(songs);
   }
 }
