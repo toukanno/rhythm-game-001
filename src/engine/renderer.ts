@@ -5,7 +5,7 @@ import {
 import { keyConfig } from './keyConfig';
 
 /**
- * ガルパ風 renderer — circular notes, rainbow lanes, pink/purple theme.
+ * Live renderer for the note field, hit effects, and score HUD.
  */
 export class Renderer {
   private canvas: HTMLCanvasElement;
@@ -115,7 +115,7 @@ export class Renderer {
     // Lane separators
     for (let i = 0; i <= this.laneCount; i++) {
       const x = this.getLaneX(i);
-      ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+      ctx.strokeStyle = 'rgba(205,226,255,0.16)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x, 0);
@@ -123,20 +123,13 @@ export class Renderer {
       ctx.stroke();
     }
 
-    // Hit line — glowing pink/purple
-    const hlGrad = ctx.createLinearGradient(this.playAreaLeft, 0, this.playAreaLeft + this.playAreaWidth, 0);
-    hlGrad.addColorStop(0, '#FF69B4');
-    hlGrad.addColorStop(0.5, '#BA68C8');
-    hlGrad.addColorStop(1, '#8B5CF6');
-    ctx.shadowColor = '#FF69B4';
-    ctx.shadowBlur = 10;
-    ctx.strokeStyle = hlGrad;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(this.playAreaLeft, this.hitLineY);
-    ctx.lineTo(this.playAreaLeft + this.playAreaWidth, this.hitLineY);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+    // Keep the judgment position exact while separating it from the lane guides.
+    ctx.fillStyle = '#071121';
+    ctx.fillRect(this.playAreaLeft, this.hitLineY - 5, this.playAreaWidth, 10);
+    ctx.fillStyle = '#79f6df';
+    ctx.fillRect(this.playAreaLeft, this.hitLineY - 2, this.playAreaWidth, 4);
+    ctx.fillStyle = '#efffff';
+    ctx.fillRect(this.playAreaLeft, this.hitLineY - 1, this.playAreaWidth, 2);
 
     // Tap zone circles
     for (let i = 0; i < this.laneCount; i++) {
@@ -174,7 +167,7 @@ export class Renderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let i = 0; i < this.laneCount; i++) {
-      ctx.fillStyle = 'rgba(255,255,255,0.2)';
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
       ctx.fillText(keys[i], this.getLaneCenterX(i), this.hitLineY + 36);
     }
   }
@@ -187,14 +180,14 @@ export class Renderer {
     const cx = this.getLaneCenterX(note.lane);
     const lx = this.getLaneX(note.lane);
     const w = this.laneWidth - 6;
-    const h = this.noteHeight;
-    const color = LANE_COLORS[note.lane];
+    const h = Math.min(23, this.noteHeight);
+    const color = note.type === 'hold' ? '#77f5cf' : '#6ed5ff';
 
     if (note.type === 'hold' && note.duration) {
       const bodyTop = Math.max(0, an.holdActive ? this.hitLineY : (y as number) - (note.duration / 1000) * 400);
-      ctx.fillStyle = color + '28';
+      ctx.fillStyle = color + '55';
       ctx.fillRect(lx + 3, bodyTop, w, (y as number) - bodyTop);
-      ctx.strokeStyle = color + '55';
+      ctx.strokeStyle = color + 'bb';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(cx, bodyTop);
@@ -217,8 +210,8 @@ export class Renderer {
       ctx.shadowBlur = 6;
       ctx.fill();
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#fff8';
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = '#eefaff';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
       // Inner shine
       ctx.beginPath();
@@ -236,10 +229,10 @@ export class Renderer {
       ctx.lineTo(cx - w / 2, y as number);
       ctx.closePath();
       const grad = ctx.createLinearGradient(cx - w / 2, (y as number) - h, cx + w / 2, (y as number) + h);
-      grad.addColorStop(0, '#FF69B4');
-      grad.addColorStop(1, '#8B5CF6');
+      grad.addColorStop(0, '#ffd07d');
+      grad.addColorStop(1, '#f47955');
       ctx.fillStyle = grad;
-      ctx.shadowColor = '#FF69B4';
+      ctx.shadowColor = '#ff9b62';
       ctx.shadowBlur = 8;
       ctx.fill();
       ctx.shadowBlur = 0;
@@ -251,7 +244,7 @@ export class Renderer {
       ctx.moveTo(cx - 6, (y as number) - 2);
       ctx.lineTo(cx, (y as number) - 8);
       ctx.lineTo(cx + 6, (y as number) - 2);
-      ctx.strokeStyle = '#fffa';
+      ctx.strokeStyle = '#311a27';
       ctx.lineWidth = 2;
       ctx.stroke();
     }
@@ -331,28 +324,26 @@ export class Renderer {
   drawComboAndScore(combo: number, score: number): void {
     const ctx = this.ctx;
 
-    if (combo >= 2) {
+    if (combo >= 1) {
+      const centerX = this._width / 2;
+      const comboColor = combo >= 100 ? '#ffe38e' : '#eaffff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.beginPath();
+      ctx.roundRect(centerX - 44, 10, 88, 54, 10);
+      ctx.fillStyle = '#081326ed';
+      ctx.fill();
+      ctx.strokeStyle = '#79f6dfa6';
+      ctx.lineWidth = 1;
+      ctx.stroke();
 
-      let comboColor = '#ffffff';
-      let glowColor = 'rgba(255,255,255,0.3)';
-      if (combo >= 500) { comboColor = '#ffd700'; glowColor = 'rgba(255,215,0,0.5)'; }
-      else if (combo >= 200) { comboColor = '#FF69B4'; glowColor = 'rgba(255,105,180,0.4)'; }
-      else if (combo >= 100) { comboColor = '#BA68C8'; glowColor = 'rgba(186,104,200,0.4)'; }
-      else if (combo >= 50) { comboColor = '#FFB6C1'; glowColor = 'rgba(255,182,193,0.3)'; }
-
-      const comboSize = Math.min(54, 30 + combo * 0.06);
-      ctx.font = `900 ${comboSize}px 'M PLUS Rounded 1c', sans-serif`;
-      ctx.shadowColor = glowColor;
-      ctx.shadowBlur = 15;
+      ctx.font = '900 28px system-ui, sans-serif';
       ctx.fillStyle = comboColor;
-      ctx.fillText(`${combo}`, this._width / 2, this.hitLineY - 105);
-      ctx.shadowBlur = 0;
+      ctx.fillText(String(combo), centerX, 31, 76);
 
-      ctx.font = `700 11px 'M PLUS Rounded 1c', sans-serif`;
-      ctx.fillStyle = 'rgba(255,255,255,0.4)';
-      ctx.fillText('コンボ', this._width / 2, this.hitLineY - 78);
+      ctx.font = '700 10px system-ui, sans-serif';
+      ctx.fillStyle = '#a8f8eb';
+      ctx.fillText('COMBO', centerX, 51);
     }
 
     // Score
