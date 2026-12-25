@@ -1,3 +1,5 @@
+import { getMusicVolume } from './musicVolume';
+
 /**
  * Audio manager — handles loading & playback via Web Audio API.
  * Also generates a simple demo song procedurally.
@@ -22,7 +24,7 @@ export class AudioManager {
     this.ctx = new AudioContext();
     this.gainNode = this.ctx.createGain();
     this.gainNode.connect(this.ctx.destination);
-    this.gainNode.gain.value = 0.7;
+    this.setVolume(getMusicVolume() / 100);
   }
 
   get currentTime(): number {
@@ -36,6 +38,7 @@ export class AudioManager {
 
   async loadFromUrl(url: string): Promise<void> {
     const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`Audio request failed (${resp.status})`);
     const arrayBuf = await resp.arrayBuffer();
     this.buffer = await this.ctx.decodeAudioData(arrayBuf);
   }
