@@ -97,7 +97,7 @@ export function renderTitleScreen(
           <span class="title-text">Rhythm<br>Striker</span>
           <span class="title-star">\u2605</span>
         </h1>
-        <p class="title-subtitle">Girls Band Party!</p>
+        <p class="title-subtitle">LIVE RHYTHM</p>
         <p class="title-sub">${keyConfig.laneCount}\u30EC\u30FC\u30F3 \u30EA\u30BA\u30E0\u30B2\u30FC\u30E0</p>
         <button class="btn btn-primary pulse" id="btn-start">\u30B9\u30BF\u30FC\u30C8</button>
         <p class="title-hint">\u30AD\u30FC\u30DC\u30FC\u30C9: ${keyHint}</p>
@@ -123,6 +123,7 @@ export function renderTitleScreen(
   container.querySelector('#btn-settings')!.addEventListener('click', () => leave(onSettings));
 
   const handler = (e: KeyboardEvent) => {
+    if (e.isComposing || e.target instanceof HTMLButtonElement) return;
     if (e.key === 'Enter' || e.key === ' ') {
       leave(onStart);
     }
