@@ -114,7 +114,21 @@ class App {
       const gp = renderGameplayScreen(this.container);
 
       this.game = new Game(gp.canvas);
-      await this.game.loadBeatmap(entry.beatmap, entry.audioBuffer);
+      try {
+        await this.game.loadBeatmap(entry.beatmap, entry.audioBuffer);
+      } catch (error) {
+        console.warn('楽曲を読み込めませんでした', error);
+        gp.destroy();
+        this.game.stop();
+        await this.game.getAudio().getContext().close().catch(() => {});
+        this.game = null;
+        this.showSongSelect();
+        const notice = document.createElement('p');
+        notice.setAttribute('role', 'alert');
+        notice.textContent = '楽曲を読み込めませんでした。曲を選び直してください。';
+        (this.container.firstElementChild ?? this.container).prepend(notice);
+        return;
+      }
 
       const doPause = () => {
         if (!this.game || this.game.isPaused) return;
@@ -129,7 +143,7 @@ class App {
 
       // ESC to toggle pause
       const escHandler = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && !e.repeat) {
           if (this.game?.isPaused) doResume();
           else doPause();
         }
@@ -146,6 +160,7 @@ class App {
 
       // Pause overlay buttons
       gp.onResume(doResume);
+      gp.onVolumeChange((volume) => this.game?.getAudio().setVolume(volume));
       gp.onQuitToSelect(() => { cleanup(); this.game?.stop(); this.showSongSelect(); });
       gp.onQuitToTitle(() => { cleanup(); this.game?.stop(); this.showTitle(); });
 
