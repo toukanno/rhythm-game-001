@@ -1,9 +1,12 @@
 import type { Beatmap } from '../engine/types';
 import { keyConfig, type DifficultyOption } from '../engine/keyConfig';
+import { getMusicVolume } from '../engine/musicVolume';
+import './songSelect.css';
 
 export interface SongEntry {
   beatmap: Beatmap;
   audioBuffer?: AudioBuffer;
+  previewFile?: File;
 }
 
 /** A song grouped by audio file, with entries per difficulty. */
@@ -15,21 +18,38 @@ interface SongGroup {
   entries: Record<string, SongEntry>; // key = 'EASY' | 'NORMAL' | 'HARD'
 }
 
-function artGradient(title: string): string {
+const motifs = ['✦', '◈', '✺', '☾', '✿', '☀', '❋', '◉', '↗', '♬', '⚡', '✧'];
+
+function renderArtwork(element: HTMLElement, group: SongGroup): void {
   let hash = 0;
-  for (let i = 0; i < title.length; i++) hash = title.charCodeAt(i) + ((hash << 5) - hash);
-  const h1 = Math.abs(hash % 360);
-  const h2 = (h1 + 40) % 360;
-  return `linear-gradient(135deg, hsl(${h1},70%,55%), hsl(${h2},80%,45%))`;
+  for (const character of group.audioFile) {
+    hash = (Math.imul(hash, 31) + character.codePointAt(0)!) >>> 0;
+  }
+  const hue = hash % 360;
+  const title = group.title.normalize('NFKC').trim();
+  const words = title.split(/[\s._-]+/);
+  const initials = words.length > 1
+    ? words.slice(0, 2).map(word => Array.from(word)[0]).join('')
+    : Array.from(title).slice(0, 2).join('');
+
+  element.style.setProperty('--cover-hue', String(hue));
+  element.style.setProperty('--cover-accent', String((hue + 52 + hash % 57) % 360));
+  element.style.setProperty('--cover-angle', `${25 + hash % 130}deg`);
+  element.dataset.pattern = String(hash % 3);
+  const motif = document.createElement('span');
+  motif.className = 'song-cover-motif';
+  motif.textContent = motifs[hash % motifs.length];
+  const mark = document.createElement('span');
+  mark.className = 'song-cover-mark';
+  mark.textContent = initials.toLocaleUpperCase();
+  element.replaceChildren(motif, mark);
 }
 
 /** Estimate a difficulty level (1-20) from note count & BPM */
-function estimateLevel(beatmap: Beatmap): number {
-  const noteCount = beatmap.notes.length;
-  if (noteCount === 0) return 1;
-  const lastNote = beatmap.notes[beatmap.notes.length - 1];
-  const durationSec = Math.max((lastNote.time + (lastNote.duration || 0)) / 1000, 10);
-  const nps = noteCount / durationSec;
+function estimateLevel(entry: SongEntry): number {
+  const { notes } = entry.beatmap;
+  const duration = notes.reduce((end, note) => Math.max(end, note.time + (note.duration ?? 0)), 0);
+  const nps = notes.length / Math.max(duration / 1000, 10);
   const level = Math.round(1 + (nps / 8) * 19);
   return Math.max(1, Math.min(20, level));
 }
@@ -37,7 +57,7 @@ function estimateLevel(beatmap: Beatmap): number {
 function groupSongs(songs: SongEntry[]): SongGroup[] {
   const map = new Map<string, SongGroup>();
   for (const entry of songs) {
-    const key = entry.beatmap.audioFile;
+    const key = entry.previewFile ? `custom:${map.size}:${entry.previewFile.name}` : entry.beatmap.audioFile;
     if (!map.has(key)) {
       map.set(key, {
         title: entry.beatmap.title,
@@ -55,7 +75,7 @@ function groupSongs(songs: SongEntry[]): SongGroup[] {
 function getMaxLevel(group: SongGroup): number {
   let max = 0;
   for (const entry of Object.values(group.entries)) {
-    max = Math.max(max, estimateLevel(entry.beatmap));
+    max = Math.max(max, estimateLevel(entry));
   }
   return max;
 }
@@ -71,119 +91,111 @@ export function renderSongSelectScreen(
   songs: SongEntry[],
   onSelect: (entry: SongEntry) => void,
   onCustomLoad: () => void,
+  previous: SongEntry | null,
   onBack?: () => void,
 ): void {
-  const allGroups = groupSongs(songs);
-  let groups = allGroups;
-  let selectedIndex = 0;
+  const groups = groupSongs(songs);
+  let selectedIndex = Math.max(0, groups.findIndex(group =>
+    Object.values(group.entries).some(entry => previous?.previewFile
+      ? entry.previewFile === previous.previewFile
+      : entry.beatmap.audioFile === previous?.beatmap.audioFile)));
   let selectedDiff: DifficultyOption = keyConfig.defaultDifficulty || 'HARD';
+
+  if (previous) selectedDiff = previous.beatmap.difficulty as DifficultyOption;
 
   container.innerHTML = `
     <div class="screen ss2">
-      <div class="ss2-bg"></div>
-
-      <!-- Left panel: song list -->
-      <div class="ss2-left">
-        <div class="ss2-left-header">
-          ${onBack ? '<button class="ss2-back" id="ss2-back">\u2190</button>' : ''}
-          <span class="ss2-header-title">\u697D\u66F2\u9078\u629E</span>
+      <header class="ss2-header">
+        ${onBack ? '<button class="ss2-back" id="ss2-back" aria-label="タイトルに戻る">←</button>' : ''}
+        <h1>楽曲選択</h1>
+        <button class="ss2-footer-btn" id="ss2-custom">＋ カスタム譜面</button>
+      </header>
+      <section class="ss2-left" aria-label="楽曲一覧">
+        <div class="ss2-filters">
+          <input id="ss2-search" type="search" placeholder="曲名・アーティストで検索" aria-label="曲名・アーティストで検索">
+          <span class="ss2-count" role="status"></span>
         </div>
-        <label class="ss2-search"><span>楽曲を検索</span><input id="ss2-search" type="search" placeholder="曲名・アーティスト" autocomplete="off"></label>
-        <p class="ss2-count" id="ss2-count" aria-live="polite"></p>
         <div class="ss2-list" id="ss2-list"></div>
-        <div class="ss2-list-footer">
-          <button class="ss2-footer-btn" id="ss2-custom" title="\u30AB\u30B9\u30BF\u30E0\u8B5C\u9762\u3092\u8AAD\u307F\u8FBC\u3080">\uFF0B \u30AB\u30B9\u30BF\u30E0</button>
-        </div>
-      </div>
+      </section>
 
-      <!-- Right panel: detail -->
-      <div class="ss2-right" id="ss2-right">
+      <section class="ss2-right" id="ss2-right" aria-label="選択中の楽曲">
         <div class="ss2-detail-top">
-          <div class="ss2-jacket" id="ss2-jacket"></div>
-          <div class="ss2-meta" id="ss2-meta"></div>
+          <div class="ss2-jacket song-cover" id="ss2-jacket" aria-hidden="true"></div>
+          <div class="ss2-track">
+            <h2 id="ss2-title"></h2>
+            <p id="ss2-artist"></p>
+            <div class="ss2-meta" id="ss2-meta"></div>
+            <button class="ss2-preview" id="ss2-preview">▶ 試聴</button>
+          </div>
         </div>
         <div class="ss2-detail-bottom">
-          <div class="ss2-diffs" id="ss2-diffs"></div>
-          <button class="ss2-play-btn" id="ss2-play">ライブ開始</button>
+          <div class="ss2-diffs" id="ss2-diffs" aria-label="難易度"></div>
+          <button class="ss2-play-btn" id="ss2-play">ライブ開始 <span aria-hidden="true">▶</span></button>
         </div>
-      </div>
+        <div class="play-guide">長押しは帯の最後まで · ◆ は上にスワイプ（PCはキーを押す）</div>
+      </section>
+      <p class="ss2-empty" hidden>該当する楽曲がありません</p>
     </div>
   `;
 
-  const listEl = container.querySelector('#ss2-list') as HTMLElement;
-
-  function renderList(): void {
-  listEl.replaceChildren();
-    groups.forEach((group, idx) => {
-      const art = artGradient(group.title);
-      const maxLv = getMaxLevel(group);
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'ss2-item' + (idx === selectedIndex ? ' ss2-item--active' : '');
-      item.dataset.idx = String(idx);
-      item.innerHTML = `
-        <div class="ss2-item-art"></div>
-        <div class="ss2-item-info">
-          <span class="ss2-item-title"></span>
-          <span class="ss2-item-artist"></span>
-        </div>
-        <span class="ss2-item-bpm"></span>
-        <span class="ss2-item-lv"></span>
-      `;
-      // Title/artist may come from a user-supplied beatmap file, so assign
-      // them via textContent instead of interpolating into innerHTML.
-      (item.querySelector('.ss2-item-art') as HTMLElement).style.background = art;
-      item.querySelector('.ss2-item-title')!.textContent = group.title;
-      item.querySelector('.ss2-item-artist')!.textContent = group.artist;
-      item.querySelector('.ss2-item-bpm')!.textContent = String(group.bpm);
-      item.querySelector('.ss2-item-lv')!.textContent = String(maxLv);
-      listEl.appendChild(item);
-    });
-  }
-
+  const listEl = container.querySelector<HTMLElement>('#ss2-list')!;
   const search = container.querySelector<HTMLInputElement>('#ss2-search')!;
-  const count = container.querySelector('#ss2-count')!;
   const detail = container.querySelector<HTMLElement>('#ss2-right')!;
-  function updateCatalog(): void {
-    const query = search.value.trim().normalize('NFKC').toLowerCase();
-    groups = allGroups.filter(({ title, artist }) =>
-      `${title} ${artist}`.normalize('NFKC').toLowerCase().includes(query),
-    );
-    selectedIndex = 0;
-    count.textContent = groups.length ? `${groups.length} 曲` : '該当する曲がありません';
-    detail.hidden = groups.length === 0;
-    renderList();
-    updateDetail();
+  const empty = container.querySelector<HTMLElement>('.ss2-empty')!;
+  const previewButton = container.querySelector<HTMLButtonElement>('#ss2-preview')!;
+  let preview: HTMLAudioElement | null = null;
+  let previewUrl: string | undefined;
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  let visibleItems: HTMLButtonElement[] = [];
+
+  function stopPreview(): void {
+    const audio = preview;
+    preview = null;
+    audio?.pause();
+    if (audio) {
+      audio.removeAttribute('src');
+      audio.load();
+    }
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = undefined;
+    clearTimeout(previewTimer);
+    previewButton.textContent = '▶ 試聴';
   }
-  search.addEventListener('input', updateCatalog);
+
+  const items = groups.map((group, idx) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'ss2-item';
+    item.dataset.idx = String(idx);
+    item.innerHTML = `
+      <span class="ss2-item-art song-cover" aria-hidden="true"></span>
+      <span class="ss2-item-info">
+        <span class="ss2-item-title"></span>
+        <span class="ss2-item-artist"></span>
+      </span>
+      <span class="ss2-item-bpm"></span>
+      <span class="ss2-item-lv"></span>
+    `;
+    renderArtwork(item.querySelector('.song-cover')!, group);
+    item.querySelector('.ss2-item-title')!.textContent = group.title;
+    item.querySelector('.ss2-item-artist')!.textContent = group.artist;
+    item.querySelector('.ss2-item-bpm')!.textContent = `${group.bpm} BPM`;
+    item.querySelector('.ss2-item-lv')!.textContent = `Lv. ${getMaxLevel(group)}`;
+    listEl.appendChild(item);
+    return item;
+  });
 
   function updateDetail(): void {
-    if (groups.length === 0) return;
     const group = groups[selectedIndex];
-    const art = artGradient(group.title);
+    detail.hidden = !group;
+    empty.hidden = Boolean(group);
+    if (!group) return;
 
-    // Jacket
-    const jacketEl = container.querySelector('#ss2-jacket') as HTMLElement;
-    jacketEl.style.background = art;
-    jacketEl.innerHTML = '';
-    const jacketTitle = document.createElement('div');
-    jacketTitle.className = 'ss2-jacket-title';
-    jacketTitle.textContent = group.title;
-    const jacketArtist = document.createElement('div');
-    jacketArtist.className = 'ss2-jacket-artist';
-    jacketArtist.textContent = group.artist;
-    jacketEl.append(jacketTitle, jacketArtist);
+    renderArtwork(container.querySelector('#ss2-jacket')!, group);
+    container.querySelector('#ss2-title')!.textContent = group.title;
+    container.querySelector('#ss2-artist')!.textContent = group.artist;
 
-    // Meta info
-    const metaEl = container.querySelector('#ss2-meta') as HTMLElement;
-    metaEl.innerHTML = `
-      <div class="ss2-meta-row"><span class="ss2-meta-label">HI-SCORE</span><span class="ss2-meta-val">\u2014</span></div>
-      <div class="ss2-meta-row"><span class="ss2-meta-label">COMBO</span><span class="ss2-meta-val">0</span></div>
-      <div class="ss2-meta-row"><span class="ss2-meta-label">BPM</span><span class="ss2-meta-val" data-field="bpm"></span></div>
-      <div class="ss2-meta-row"><span class="ss2-meta-label">Composer</span><span class="ss2-meta-val" data-field="artist"></span></div>
-    `;
-    metaEl.querySelector('[data-field="bpm"]')!.textContent = String(group.bpm);
-    metaEl.querySelector('[data-field="artist"]')!.textContent = group.artist;
+    container.querySelector('#ss2-meta')!.textContent = `${group.bpm} BPM`;
 
     // If selected diff doesn't exist, select first available
     const availableDiffs = DIFF_META.filter(d => group.entries[d.key]);
@@ -197,13 +209,13 @@ export function renderSongSelectScreen(
     for (const dm of DIFF_META) {
       const entry = group.entries[dm.key];
       if (!entry) continue;
-      const lv = estimateLevel(entry.beatmap);
+      const lv = estimateLevel(entry);
       const noteCount = entry.beatmap.notes.length;
       const isActive = dm.key === selectedDiff;
       const btn = document.createElement('button');
       btn.className = 'ss2-diff-btn' + (isActive ? ' ss2-diff-btn--active' : '');
       btn.style.setProperty('--diff-color', dm.color);
-      btn.dataset.diff = dm.key;
+      btn.setAttribute('aria-pressed', String(isActive));
       btn.innerHTML = `
         <span class="ss2-diff-label">${dm.label}</span>
         <span class="ss2-diff-lv">${lv}</span>
@@ -216,16 +228,62 @@ export function renderSongSelectScreen(
       diffsEl.appendChild(btn);
     }
 
-    // Highlight active list item
-    listEl.querySelectorAll('.ss2-item').forEach((el, i) => {
-      el.classList.toggle('ss2-item--active', i === selectedIndex);
-      el.setAttribute('aria-pressed', String(i === selectedIndex));
+    items.forEach((item, index) => {
+      item.classList.toggle('ss2-item--active', index === selectedIndex);
+      item.setAttribute('aria-pressed', String(index === selectedIndex));
     });
-
-    // Scroll active item into view
-    const activeItem = listEl.querySelector('.ss2-item--active');
-    if (activeItem) activeItem.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    items[selectedIndex]?.scrollIntoView({ block: 'nearest' });
   }
+
+  function choose(index: number): void {
+    if (index !== selectedIndex) stopPreview();
+    selectedIndex = index;
+    updateDetail();
+  }
+
+  function applySearch(): void {
+    const terms = search.value.normalize('NFKC').toLocaleLowerCase().trim().split(/\s+/);
+    visibleItems = items.filter((item, index) => {
+      const { title, artist } = groups[index];
+      const haystack = `${title} ${artist}`.normalize('NFKC').toLocaleLowerCase();
+      item.hidden = !terms.every(term => haystack.includes(term));
+      return !item.hidden;
+    });
+    container.querySelector('.ss2-count')!.textContent = `${visibleItems.length} 曲`;
+    if (!items[selectedIndex] || items[selectedIndex].hidden) {
+      choose(Number(visibleItems[0]?.dataset.idx ?? -1));
+    } else {
+      updateDetail();
+    }
+  }
+
+  search.addEventListener('input', applySearch);
+  previewButton.addEventListener('click', async () => {
+    if (preview) {
+      stopPreview();
+      return;
+    }
+    const group = groups[selectedIndex];
+    if (!group) return;
+    const custom = Object.values(group.entries)[0]?.previewFile;
+    const objectUrl = custom ? URL.createObjectURL(custom) : undefined;
+    previewUrl = objectUrl;
+    const audio = new Audio(objectUrl ?? group.audioFile);
+    preview = audio;
+    audio.volume = getMusicVolume() / 100;
+    audio.addEventListener('ended', () => {
+      if (preview === audio) stopPreview();
+    }, { once: true });
+    previewButton.textContent = '■ 試聴を停止';
+    try {
+      await audio.play();
+      if (preview === audio) previewTimer = setTimeout(stopPreview, 15000);
+    } catch {
+      if (preview !== audio) return;
+      stopPreview();
+      previewButton.textContent = '試聴を再試行';
+    }
+  });
 
   // Always detach the keyboard handler before leaving this screen, whichever
   // control triggers the transition; otherwise Enter/arrows would keep
@@ -235,6 +293,7 @@ export function renderSongSelectScreen(
   const leave = (next: () => void) => {
     if (left) return;
     left = true;
+    stopPreview();
     window.removeEventListener('keydown', keyHandler);
     next();
   };
@@ -248,15 +307,14 @@ export function renderSongSelectScreen(
 
   // Keyboard navigation
   const keyHandler = (e: KeyboardEvent) => {
-    if (e.isComposing || e.target === search || e.target instanceof HTMLButtonElement) return;
-    if (e.key === 'ArrowUp') {
+    if (e.target === search || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'Enter' && (e.repeat || e.target instanceof HTMLButtonElement)) return;
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
-      selectedIndex = Math.max(0, selectedIndex - 1);
-      updateDetail();
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      selectedIndex = Math.min(groups.length - 1, selectedIndex + 1);
-      updateDetail();
+      const current = visibleItems.indexOf(items[selectedIndex]);
+      const next = Math.max(0, Math.min(visibleItems.length - 1,
+        current + (e.key === 'ArrowDown' ? 1 : -1)));
+      if (visibleItems[next]) choose(Number(visibleItems[next].dataset.idx));
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
       const avail = DIFF_META.filter(d => groups[selectedIndex]?.entries[d.key]);
@@ -270,8 +328,8 @@ export function renderSongSelectScreen(
     } else if (e.key === 'Enter') {
       e.preventDefault();
       selectCurrent();
-    } else if (e.key === 'Escape') {
-      leave(() => onBack?.());
+    } else if (e.key === 'Escape' && onBack) {
+      leave(onBack);
     }
   };
   window.addEventListener('keydown', keyHandler);
@@ -280,8 +338,7 @@ export function renderSongSelectScreen(
   listEl.addEventListener('click', (e) => {
     const item = (e.target as HTMLElement).closest('.ss2-item') as HTMLElement;
     if (!item) return;
-    selectedIndex = parseInt(item.dataset.idx || '0');
-    updateDetail();
+    choose(Number(item.dataset.idx));
   });
 
   // Play button
@@ -294,5 +351,5 @@ export function renderSongSelectScreen(
   // Back
   container.querySelector('#ss2-back')?.addEventListener('click', () => leave(() => onBack?.()));
 
-  updateCatalog();
+  applySearch();
 }
